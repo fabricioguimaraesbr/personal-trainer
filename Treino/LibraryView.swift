@@ -29,10 +29,12 @@ struct LibraryView: View {
                                     }
                                 }
                             }
+                            .listRowBackground(Color.white.opacity(0.07))
                         } header: { Label(g.name, systemImage: g.symbol) }
                     }
                 }
             }
+            .crystalList()
             .searchable(text: $query, prompt: "Buscar exercício")
             .navigationTitle("Exercícios")
         }
@@ -54,17 +56,43 @@ struct ExerciseDetail: View {
                 LabeledContent("Equipamento", value: exercise.equipment)
                 if exercise.topPick { Label("Entre os mais eficientes do grupo", systemImage: "star.fill").foregroundStyle(.yellow) }
             }
-            if !exercise.tip.isEmpty { Section("Execução") { Text(exercise.tip) } }
+            .listRowBackground(Color.white.opacity(0.07))
+            if let guide = ExerciseGuides.guide(for: exercise.id) {
+                Section {
+                    ForEach(Array(guide.steps.enumerated()), id: \.offset) { i, step in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("\(i + 1)").font(.caption.bold()).frame(width: 24, height: 24)
+                                .background(Circle().fill(Theme.accentGradient))
+                            Text(step).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Label { Text(guide.mistake) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow) }
+                        .font(.subheadline)
+                    if let url = ExerciseGuides.videoURL(for: exercise.name) {
+                        Link(destination: url) { Label("Ver vídeos da execução", systemImage: "play.rectangle.fill") }
+                    }
+                } header: { Text("Como fazer") } footer: {
+                    if !exercise.tip.isEmpty { Text("Dica: " + exercise.tip) }
+                }
+                .listRowBackground(Color.white.opacity(0.07))
+            } else if !exercise.tip.isEmpty {
+                Section("Execução") { Text(exercise.tip) }
+                    .listRowBackground(Color.white.opacity(0.07))
+            }
 
             if hist.isEmpty {
                 Section("Evolução") { Text("Ainda sem registros. Faça um treino com este exercício para ver o gráfico.").foregroundStyle(.secondary) }
+                    .listRowBackground(Color.white.opacity(0.07))
             } else {
                 Section {
                     Chart {
                         ForEach(Array(hist.enumerated()), id: \.offset) { _, h in
                             LineMark(x: .value("Data", h.date), y: .value("Carga", h.best.weight))
-                                .foregroundStyle(.orange).interpolationMethod(.monotone)
-                            PointMark(x: .value("Data", h.date), y: .value("Carga", h.best.weight)).foregroundStyle(.orange)
+                                .foregroundStyle(Theme.lilac).interpolationMethod(.monotone).lineStyle(StrokeStyle(lineWidth: 3))
+                            AreaMark(x: .value("Data", h.date), y: .value("Carga", h.best.weight))
+                                .foregroundStyle(LinearGradient(colors: [Theme.violet.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom))
+                                .interpolationMethod(.monotone)
+                            PointMark(x: .value("Data", h.date), y: .value("Carga", h.best.weight)).foregroundStyle(.white)
                         }
                     }
                     .chartYAxisLabel("kg")
@@ -79,6 +107,7 @@ struct ExerciseDetail: View {
                         stat("\(hist.count)", "treinos")
                     }
                 } header: { Text("Evolução da carga") }
+                .listRowBackground(Color.white.opacity(0.07))
 
                 Section("Registros") {
                     ForEach(Array(hist.reversed().enumerated()), id: \.offset) { _, h in
@@ -89,8 +118,10 @@ struct ExerciseDetail: View {
                         }
                     }
                 }
+                .listRowBackground(Color.white.opacity(0.07))
             }
         }
+        .crystalList()
         .navigationTitle(exercise.name)
         .navigationBarTitleDisplayMode(.inline)
     }

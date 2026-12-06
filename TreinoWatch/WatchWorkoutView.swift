@@ -31,6 +31,7 @@ struct WatchWorkoutView: View {
                     ListPage(engine: e) { page = 1 }.tag(2)
                 }
                 .tabViewStyle(.page)
+                .background(CrystalBackground())
                 .animation(.easeInOut(duration: 0.25), value: e.restEnd == nil)
             } else {
                 ProgressView()
@@ -87,10 +88,10 @@ struct SetPage: View {
         let reps = Binding(get: { Double(engine.reps) }, set: { engine.reps = max(0, Int($0.rounded())) })
         VStack(spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Série \(engine.setNumber)/\(engine.current.sets)").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                Text("Série \(engine.setNumber)/\(engine.current.sets)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.lilac)
                 Spacer()
                 if workout.heartRate > 0 {
-                    Label("\(Int(workout.heartRate))", systemImage: "heart.fill").font(.caption2.monospacedDigit()).foregroundStyle(.red)
+                    Label("\(Int(workout.heartRate))", systemImage: "heart.fill").font(.caption2.monospacedDigit()).foregroundStyle(Theme.heart)
                 }
             }
             Text(engine.name).font(.system(.footnote, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
@@ -112,7 +113,7 @@ struct SetPage: View {
             if let l = engine.lastForThisSet {
                 Text(engine.isProgression ? "↑ subir carga · antes \(Fmt.kg(l.weight))×\(l.reps)" : "antes: \(Fmt.kg(l.weight)) kg × \(l.reps)")
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(engine.isProgression ? .green : .secondary)
+                    .foregroundStyle(engine.isProgression ? Theme.up : Theme.soft)
             } else {
                 Text("meta \(engine.current.repsLabel) reps").font(.system(size: 11)).foregroundStyle(.secondary)
             }
@@ -122,10 +123,9 @@ struct SetPage: View {
                 WKInterfaceDevice.current().play(.success)
                 focus = .weight
             } label: {
-                Label("Feito", systemImage: "checkmark").font(.headline).frame(maxWidth: .infinity)
+                Label("Feito", systemImage: "checkmark")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
+            .buttonStyle(CrystalButtonStyle(height: 40))
         }
         .padding(.horizontal, 4)
         .onAppear { focus = .weight }
@@ -139,8 +139,8 @@ struct SetPage: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(focus == field ? Color.orange : .clear, lineWidth: 2))
+        .crystal(14)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(focus == field ? Theme.lilac : .clear, lineWidth: 2))
     }
 }
 
@@ -154,8 +154,9 @@ struct RestPage: View {
         let frac = engine.restTotal > 0 ? Double(left) / Double(engine.restTotal) : 0
         VStack(spacing: 6) {
             ZStack {
-                Circle().stroke(Color.orange.opacity(0.25), lineWidth: 8)
-                Circle().trim(from: 0, to: frac).stroke(Color.orange, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                Circle().stroke(Theme.lilac.opacity(0.25), lineWidth: 8)
+                Circle().trim(from: 0, to: frac).stroke(Theme.accentGradient, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .shadow(color: Theme.violet.opacity(0.8), radius: 6)
                     .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.5), value: frac)
                 VStack(spacing: 0) {
                     Text(Fmt.clock(left)).font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
@@ -166,12 +167,12 @@ struct RestPage: View {
             Text("A seguir: \(engine.name)").font(.system(size: 11)).lineLimit(1).foregroundStyle(.secondary)
             HStack {
                 Button("+15s") { engine.addRest(15) }
-                Button("Pular") { engine.skipRest() }.tint(.orange)
+                Button("Pular") { engine.skipRest() }.tint(Theme.violet)
             }
             .font(.footnote.weight(.semibold))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background(CrystalBackground())
     }
 }
 
@@ -188,15 +189,15 @@ struct ControlsPage: View {
         ScrollView {
             VStack(spacing: 8) {
                 Text(Fmt.clock(Int(now.timeIntervalSince(engine.start))))
-                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.yellow)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(Theme.lilac)
                 HStack {
-                    Label("\(workout.heartRate > 0 ? "\(Int(workout.heartRate))" : "--")", systemImage: "heart.fill").foregroundStyle(.red)
+                    Label("\(workout.heartRate > 0 ? "\(Int(workout.heartRate))" : "--")", systemImage: "heart.fill").foregroundStyle(Theme.heart)
                     Spacer()
-                    Label("\(Int(workout.calories))", systemImage: "flame.fill").foregroundStyle(.orange)
+                    Label("\(Int(workout.calories))", systemImage: "flame.fill").foregroundStyle(Theme.lilac)
                 }
                 .font(.caption.monospacedDigit())
                 Text("\(engine.totalSetsDone) de \(engine.totalSetsPlanned) séries").font(.caption2).foregroundStyle(.secondary)
-                Button { onFinish(true) } label: { Label("Encerrar e salvar", systemImage: "checkmark.circle.fill") }.tint(.green)
+                Button { onFinish(true) } label: { Label("Encerrar e salvar", systemImage: "checkmark.circle.fill") }.tint(Theme.violet)
                 Button { engine.undoLastSet() } label: { Label("Desfazer série", systemImage: "arrow.uturn.backward") }
                     .disabled(engine.totalSetsDone == 0)
                 Button(role: .destructive) { confirmDiscard = true } label: { Label("Descartar", systemImage: "xmark") }
@@ -223,10 +224,10 @@ struct ListPage: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(engine.exercises[item.exerciseID]?.name ?? item.exerciseID).font(.footnote).lineLimit(2)
                             Text("\(engine.logs[i].sets.count)/\(item.sets) séries").font(.caption2)
-                                .foregroundStyle(engine.logs[i].sets.count >= item.sets ? .green : .secondary)
+                                .foregroundStyle(engine.logs[i].sets.count >= item.sets ? Theme.up : Theme.soft)
                         }
                         Spacer()
-                        if i == engine.index { Image(systemName: "play.fill").font(.caption2).foregroundStyle(.orange) }
+                        if i == engine.index { Image(systemName: "play.fill").font(.caption2).foregroundStyle(Theme.lilac) }
                     }
                 }
             }
@@ -244,7 +245,7 @@ struct AllDonePage: View {
             Image(systemName: "trophy.fill").font(.title).foregroundStyle(.yellow)
             Text("Tudo feito!").font(.headline)
             Text("\(engine.totalSetsDone) séries").font(.caption).foregroundStyle(.secondary)
-            Button("Salvar treino", action: onSave).tint(.green)
+            Button("Salvar treino", action: onSave).buttonStyle(CrystalButtonStyle(height: 40))
             Button("Série extra") { engine.addSetToCurrent() }.font(.footnote)
         }
     }
@@ -256,7 +257,7 @@ struct SummaryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Treino salvo", systemImage: "checkmark.seal.fill").font(.headline).foregroundStyle(.green)
+                Label("Treino salvo", systemImage: "checkmark.seal.fill").font(.headline).foregroundStyle(Theme.up)
                 Text(session.routineName).font(.footnote).foregroundStyle(.secondary)
                 row("Duração", Fmt.duration(session.duration))
                 row("Séries", "\(session.totalSets)")
@@ -264,7 +265,7 @@ struct SummaryView: View {
                 if let hr = session.avgHeartRate { row("FC média", "\(Int(hr)) bpm") }
                 if let c = session.calories { row("Calorias", "\(Int(c)) kcal") }
                 Text("Vai para o iPhone assim que ele estiver por perto.").font(.caption2).foregroundStyle(.secondary)
-                Button("OK", action: onClose).tint(.orange).padding(.top, 4)
+                Button("OK", action: onClose).tint(Theme.violet).padding(.top, 4)
             }
         }
     }

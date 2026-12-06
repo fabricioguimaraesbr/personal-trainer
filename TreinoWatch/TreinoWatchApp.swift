@@ -12,7 +12,7 @@ struct TreinoWatchApp: App {
             RoutineListView()
                 .environment(store)
                 .environment(workout)
-                .tint(.orange)
+                .tint(Theme.lilac)
         }
     }
 }
@@ -26,7 +26,7 @@ struct RoutineListView: View {
             List {
                 if store.routines.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Image(systemName: "iphone.and.arrow.forward").font(.title3).foregroundStyle(.orange)
+                        Image(systemName: "iphone.and.arrow.forward").font(.title3).foregroundStyle(Theme.lilac)
                         Text("Abra o app Treino no iPhone para mandar seus treinos para cá.").font(.footnote)
                         Button("Tentar de novo") { store.refresh() }.font(.footnote)
                     }
@@ -40,10 +40,12 @@ struct RoutineListView: View {
                         }
                         .padding(.vertical, 4)
                     }
+                    .listRowBackground(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.violet.opacity(0.28)))
                     .disabled(r.items.isEmpty)
                 }
             }
             .navigationTitle("Treinos")
+            .containerBackground(Theme.base.gradient, for: .navigation)
             .refreshable { store.refresh() }
         }
         .fullScreenCover(item: $running) { r in WatchWorkoutView(routine: r) }

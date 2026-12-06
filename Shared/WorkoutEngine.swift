@@ -5,9 +5,13 @@ import Observation
 /// cada um só desenha a tela do seu jeito.
 @Observable
 final class WorkoutEngine {
-    let routine: Routine
-    let exercises: [String: Exercise]
-    let lastSets: [String: [LoggedSet]]
+    private(set) var routine: Routine
+    /// Mudou exercícios ou descanso durante o treino (para oferecer salvar no treino).
+    private(set) var routineChanged = false
+    private let baseExercises: [String: Exercise]
+    private var exercisesExtra: [String: Exercise] = [:]
+    var exercises: [String: Exercise] { baseExercises.merging(exercisesExtra) { a, _ in a } }
+    private(set) var lastSets: [String: [LoggedSet]]
     let start = Date()
 
     var logs: [ExerciseLog]
@@ -19,7 +23,7 @@ final class WorkoutEngine {
 
     init(routine: Routine, exercises: [String: Exercise], lastSets: [String: [LoggedSet]]) {
         self.routine = routine
-        self.exercises = exercises
+        self.baseExercises = exercises
         self.lastSets = lastSets
         self.logs = routine.items.map { ExerciseLog(exerciseID: $0.exerciseID) }
         prepareInputs()
@@ -117,6 +121,25 @@ final class WorkoutEngine {
         index = i
         restEnd = nil
         prepareInputs()
+    }
+
+    /// Adiciona exercícios extras ao treino em andamento.
+    func add(_ items: [PlannedExercise], exercises extra: [String: Exercise] = [:], lastSets extraLast: [String: [LoggedSet]] = [:]) {
+        guard !items.isEmpty else { return }
+        for (k, v) in extra { exercisesExtra[k] = v }
+        for (k, v) in extraLast where lastSets[k] == nil { lastSets[k] = v }
+        let wasDone = allDone
+        routine.items += items
+        logs += items.map { ExerciseLog(exerciseID: $0.exerciseID) }
+        routineChanged = true
+        if wasDone || exerciseDone { go(to: routine.items.count - items.count) }
+    }
+
+    /// Ajusta o descanso do exercício atual (vale para as próximas séries).
+    func setRest(_ seconds: Int) {
+        guard !isEmpty else { return }
+        routine.items[index].restSeconds = min(600, max(15, seconds))
+        routineChanged = true
     }
 
     func addSetToCurrent() {

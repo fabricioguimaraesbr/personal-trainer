@@ -13,7 +13,8 @@ struct TreinoApp: App {
         WindowGroup {
             RootView()
                 .environment(store)
-                .tint(.orange)
+                .tint(Theme.lilac)
+                .preferredColorScheme(.dark)
                 .onAppear { store.save() }
         }
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 import Combine
 
-/// Treino em andamento no iPhone (para quando não estiver com o relógio).
+/// Treino em andamento no iPhone, no visual Cristal (blocos de vidro).
 struct PhoneWorkoutView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -11,32 +11,67 @@ struct PhoneWorkoutView: View {
     @State private var now = Date()
     @State private var confirmEnd = false
     @State private var showList = false
+    @State private var showDetail: Exercise?
+    @State private var adding = false
     private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
+                CrystalBackground()
                 if let e = engine { content(e) } else { ProgressView() }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Encerrar") { confirmEnd = true } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { confirmEnd = true } label: { Image(systemName: "xmark") }.accessibilityLabel("Encerrar")
+                }
                 ToolbarItem(placement: .principal) {
                     if let e = engine {
                         VStack(spacing: 0) {
-                            Text(routine.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(Fmt.clock(Int(now.timeIntervalSince(e.start)))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(e.routine.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text("\(Fmt.clock(Int(now.timeIntervalSince(e.start)))) · \(e.totalSetsDone) de \(e.totalSetsPlanned) séries")
+                                .font(.caption.monospacedDigit()).foregroundStyle(Theme.soft)
                         }
                     }
                 }
-                ToolbarItem(placement: .primaryAction) { Button { showList = true } label: { Image(systemName: "list.number") } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { showList = true } label: { Label("Exercícios do treino", systemImage: "list.number") }
+                        Button { adding = true } label: { Label("Adicionar exercício", systemImage: "plus") }
+                    } label: { Image(systemName: "ellipsis") }
+                }
             }
             .confirmationDialog("Encerrar treino?", isPresented: $confirmEnd, titleVisibility: .visible) {
-                Button("Salvar e encerrar") { finish(save: true) }
-                Button("Descartar treino", role: .destructive) { finish(save: false) }
+                Button("Salvar e encerrar") { finish(save: true, updateRoutine: false) }
+                if engine?.routineChanged == true && store.routines.contains(where: { $0.id == routine.id }) {
+                    Button("Salvar e atualizar o treino") { finish(save: true, updateRoutine: true) }
+                }
+                Button("Descartar treino", role: .destructive) { finish(save: false, updateRoutine: false) }
                 Button("Continuar treinando", role: .cancel) {}
             }
             .sheet(isPresented: $showList) { if let e = engine { ExerciseJumpList(engine: e) } }
+            .sheet(item: $showDetail) { ex in NavigationStack { ExerciseDetail(exercise: ex) } }
+            .sheet(isPresented: $adding) {
+                ExercisePicker { ids in
+                    guard let e = engine else { return }
+                    let lib = store.exercises
+                    let items = ids.map { id in
+                        let x = lib[id]
+                        return PlannedExercise(exerciseID: id, sets: 3, repsMin: x?.compound == true ? 6 : 10,
+                                               repsMax: x?.compound == true ? 10 : 15, restSeconds: x?.defaultRest ?? 90)
+                    }
+                    var extra: [String: Exercise] = [:]
+                    var last: [String: [LoggedSet]] = [:]
+                    for id in ids {
+                        extra[id] = lib[id]
+                        let l = store.lastSets(id)
+                        if !l.isEmpty { last[id] = l }
+                    }
+                    e.add(items, exercises: extra, lastSets: last)
+                }
+            }
         }
+        .preferredColorScheme(.dark)
         .onAppear {
             if engine == nil {
                 engine = WorkoutEngine(routine: routine, exercises: store.exercises, lastSets: store.lastSetsMap(for: [routine]))
@@ -57,72 +92,144 @@ struct PhoneWorkoutView: View {
     @ViewBuilder
     private func content(_ e: WorkoutEngine) -> some View {
         if e.allDone {
-            DoneView(engine: e) { finish(save: true) }
+            DoneView(engine: e) { finish(save: true, updateRoutine: false) }
         } else {
             ZStack {
                 ScrollView {
-                    VStack(spacing: 18) {
-                        ProgressView(value: e.progress).tint(.orange)
+                    VStack(spacing: 10) {
                         header(e)
-                        inputs(e)
+                        HStack(spacing: 10) {
+                            valueTile("Carga", value: Fmt.kg(e.weight), unit: "kg",
+                                      note: e.isProgression ? "↑ subir carga" : lastNote(e),
+                                      noteColor: e.isProgression ? Theme.up : Theme.soft,
+                                      steps: [("−2,5", -2.5), ("−1", -1), ("+1", 1), ("+2,5", 2.5)]) { e.weight = max(0, e.weight + $0) }
+                            valueTile("Reps", value: "\(e.reps)", unit: nil, note: "meta \(e.current.repsLabel)", noteColor: Theme.soft,
+                                      steps: [("−", -1), ("+", 1)]) { e.reps = max(0, e.reps + Int($0)) }
+                        }
+                        HStack(spacing: 10) {
+                            restTile(e)
+                            VStack(alignment: .leading, spacing: 4) {
+                                TileLabel("Tempo")
+                                Text(Fmt.clock(Int(now.timeIntervalSince(e.start))))
+                                    .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(14).crystal(22)
+                        }
+                        evolutionTile(e)
                         setsDone(e)
                     }
-                    .padding()
+                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 100)
                 }
                 .safeAreaInset(edge: .bottom) {
                     Button {
                         let started = e.completeSet()
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         if started { RestNotifier.schedule(in: e.restRemaining(), next: "Próximo: \(e.name)") }
-                    } label: {
-                        Label("Concluir série \(e.setNumber)", systemImage: "checkmark").font(.title3.weight(.bold))
-                            .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large).padding()
-                    .background(.bar)
+                    } label: { Text("Concluir série \(e.setNumber)") }
+                    .buttonStyle(CrystalButtonStyle())
+                    .padding(.horizontal, 16).padding(.bottom, 8)
                 }
-                if e.restEnd != nil { RestOverlay(engine: e, now: now) }
+                if e.restEnd != nil { RestOverlay(engine: e, now: now).transition(.opacity) }
             }
+            .animation(.easeInOut(duration: 0.25), value: e.restEnd == nil)
         }
+    }
+
+    private func lastNote(_ e: WorkoutEngine) -> String {
+        if let l = e.lastForThisSet { return "antes \(Fmt.kg(l.weight))×\(l.reps)" }
+        return "primeira vez"
     }
 
     private func header(_ e: WorkoutEngine) -> some View {
-        VStack(spacing: 6) {
-            Label(e.currentExercise?.group.name ?? "", systemImage: e.currentExercise?.group.symbol ?? "dumbbell")
-                .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-            Text(e.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
-            Text("Série \(e.setNumber) de \(e.current.sets) · meta \(e.current.repsLabel) reps")
-                .font(.subheadline).foregroundStyle(.secondary)
-            if !e.last.isEmpty {
-                Text("Última vez: " + e.last.map { "\(Fmt.kg($0.weight))×\($0.reps)" }.joined(separator: "  "))
-                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                if let g = e.currentExercise?.group { GroupChip(group: g) }
+                ForEach(Array(e.currentExercise?.secondary.prefix(2) ?? []), id: \.self) { GroupChip(group: $0, primary: false) }
+                Spacer()
+                if let ex = e.currentExercise {
+                    Button { showDetail = ex } label: {
+                        Label("Como fazer", systemImage: "play.circle").font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.soft)
+                }
             }
-            if e.isProgression {
-                Label("Você bateu a meta da última vez: subir a carga", systemImage: "arrow.up.circle.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.green)
-            }
+            Text(e.name).font(.system(size: 24, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+            Text("Série \(e.setNumber) de \(e.current.sets) · meta \(e.current.repsLabel) reps").font(.subheadline).foregroundStyle(Theme.soft)
+            ProgressView(value: e.progress).tint(Theme.lilac)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).crystal(24)
     }
 
-    private func inputs(_ e: WorkoutEngine) -> some View {
-        HStack(spacing: 12) {
-            ValueCard(title: "Carga (kg)", value: Fmt.kg(e.weight),
-                      minus: [("−2,5", -2.5), ("−1", -1)], plus: [("+1", 1), ("+2,5", 2.5)]) { d in
-                e.weight = max(0, e.weight + d)
+    private func valueTile(_ title: String, value: String, unit: String?, note: String, noteColor: Color,
+                           steps: [(String, Double)], change: @escaping (Double) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TileLabel(title)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(.system(size: 50, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText()).animation(.snappy, value: value)
+                if let unit { Text(unit).font(.subheadline).foregroundStyle(Theme.soft) }
             }
-            ValueCard(title: "Repetições", value: "\(e.reps)", minus: [("−1", -1)], plus: [("+1", 1)]) { d in
-                e.reps = max(0, e.reps + Int(d))
+            .minimumScaleFactor(0.6).lineLimit(1)
+            Text(note).font(.caption.weight(.medium)).foregroundStyle(noteColor)
+            HStack(spacing: 4) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { _, b in
+                    Button(b.0) { change(b.1); UISelectionFeedbackGenerator().selectionChanged() }
+                        .font(.caption.weight(.bold)).frame(maxWidth: .infinity, minHeight: 34)
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                        .buttonStyle(.plain)
+                }
             }
-            .frame(maxWidth: 140)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14).crystal(24)
+    }
+
+    private func restTile(_ e: WorkoutEngine) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TileLabel("Descanso")
+            HStack {
+                Button { e.setRest(e.current.restSeconds - 15) } label: { Image(systemName: "minus").frame(width: 30, height: 30) }
+                    .accessibilityLabel("Menos 15 segundos")
+                Text(Fmt.clock(e.current.restSeconds)).font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
+                    .frame(maxWidth: .infinity)
+                Button { e.setRest(e.current.restSeconds + 15) } label: { Image(systemName: "plus").frame(width: 30, height: 30) }
+                    .accessibilityLabel("Mais 15 segundos")
+            }
+            .buttonStyle(.plain).font(.caption.weight(.bold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14).crystal(22)
+    }
+
+    private func evolutionTile(_ e: WorkoutEngine) -> some View {
+        let hist = store.history(e.current.exerciseID).suffix(8).map { $0.best.weight }
+        return Button { if let ex = e.currentExercise { showDetail = ex } } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack { TileLabel("Evolução da carga"); Spacer(); Text("ver gráfico ›").font(.caption).foregroundStyle(Theme.soft) }
+                if hist.count >= 2 {
+                    Sparkline(values: Array(hist)).frame(height: 54)
+                } else {
+                    Text("O gráfico aparece a partir do segundo treino com este exercício.")
+                        .font(.caption).foregroundStyle(Theme.soft).multilineTextAlignment(.leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14).crystal(22)
+        }
+        .buttonStyle(.plain)
     }
 
     private func setsDone(_ e: WorkoutEngine) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !e.doneSets.isEmpty {
+            if e.doneSets.isEmpty {
+                if let tip = e.currentExercise?.tip, !tip.isEmpty {
+                    Label(tip, systemImage: "lightbulb").font(.footnote).foregroundStyle(Theme.soft)
+                }
+            } else {
                 ForEach(Array(e.doneSets.enumerated()), id: \.offset) { i, s in
                     HStack {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.up)
                         Text("Série \(i + 1)")
                         Spacer()
                         Text("\(Fmt.kg(s.weight)) kg × \(s.reps)").monospacedDigit()
@@ -134,48 +241,41 @@ struct PhoneWorkoutView: View {
                     Spacer()
                     if e.exerciseDone { Button("Série extra") { e.addSetToCurrent() } }
                 }
-                .font(.footnote)
-            }
-            if let tip = e.currentExercise?.tip, !tip.isEmpty {
-                Label(tip, systemImage: "lightbulb").font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.lilac)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(.secondarySystemBackground)))
+        .padding(14).crystal(22)
     }
 
-    private func finish(save: Bool) {
+    private func finish(save: Bool, updateRoutine: Bool) {
         RestNotifier.cancel()
-        if save, let e = engine { store.add(session: e.session(source: "iPhone")) }
+        if save, let e = engine {
+            store.add(session: e.session(source: "iPhone"))
+            if updateRoutine { var r = e.routine; r.id = routine.id; store.upsert(r) }
+        }
         dismiss()
     }
 }
 
-struct ValueCard: View {
-    let title: String
-    let value: String
-    let minus: [(String, Double)]
-    let plus: [(String, Double)]
-    let change: (Double) -> Void
-
+/// Linha simples de evolução (sem eixos), usada dentro dos blocos.
+struct Sparkline: View {
+    let values: [Double]
     var body: some View {
-        VStack(spacing: 8) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                .contentTransition(.numericText()).animation(.snappy, value: value)
-            HStack(spacing: 6) {
-                ForEach(Array((minus + plus).enumerated()), id: \.offset) { _, b in step(b) }
+        GeometryReader { geo in
+            let lo = values.min() ?? 0
+            let hi = max(values.max() ?? 1, lo + 1)
+            let pts: [CGPoint] = values.indices.map { i in
+                CGPoint(x: geo.size.width * CGFloat(i) / CGFloat(max(values.count - 1, 1)),
+                        y: geo.size.height * (1 - CGFloat((values[i] - lo) / (hi - lo))) * 0.85 + 4)
+            }
+            ZStack {
+                Path { p in p.addLines(pts) }
+                    .stroke(Theme.soft, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                if let last = pts.last { Circle().fill(.white).frame(width: 9, height: 9).position(last) }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(.secondarySystemBackground)))
-    }
-
-    private func step(_ b: (String, Double)) -> some View {
-        Button(b.0) { change(b.1); UISelectionFeedbackGenerator().selectionChanged() }
-            .font(.footnote.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        .accessibilityLabel("Evolução da carga")
     }
 }
 
@@ -185,27 +285,33 @@ struct RestOverlay: View {
     var body: some View {
         let left = engine.restRemaining(at: now)
         let frac = engine.restTotal > 0 ? Double(left) / Double(engine.restTotal) : 0
-        VStack(spacing: 24) {
-            Text("Descanso").font(.headline).foregroundStyle(.secondary)
-            ZStack {
-                Circle().stroke(.orange.opacity(0.2), lineWidth: 14)
-                Circle().trim(from: 0, to: frac).stroke(.orange, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.5), value: frac)
-                Text(Fmt.clock(left)).font(.system(size: 60, weight: .bold, design: .rounded).monospacedDigit())
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            VStack(spacing: 24) {
+                TileLabel("Descanso")
+                ZStack {
+                    Circle().stroke(Theme.lilac.opacity(0.2), lineWidth: 14)
+                    Circle().trim(from: 0, to: frac)
+                        .stroke(Theme.accentGradient, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.5), value: frac)
+                        .shadow(color: Theme.violet.opacity(0.7), radius: 12)
+                    Text(Fmt.clock(left)).font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                }
+                .frame(width: 240, height: 240)
+                Text("A seguir: \(engine.name) · série \(engine.setNumber)").font(.subheadline).multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.soft)
+                HStack(spacing: 12) {
+                    Button("−15 s") { engine.addRest(-15); RestNotifier.schedule(in: engine.restRemaining(), next: "Próximo: \(engine.name)") }
+                        .font(.headline).frame(width: 90, height: 48).crystal(24)
+                    Button("+15 s") { engine.addRest(15); RestNotifier.schedule(in: engine.restRemaining(), next: "Próximo: \(engine.name)") }
+                        .font(.headline).frame(width: 90, height: 48).crystal(24)
+                    Button("Pular") { engine.skipRest(); RestNotifier.cancel() }
+                        .buttonStyle(CrystalButtonStyle(height: 48)).frame(width: 110)
+                }
+                .buttonStyle(.plain)
             }
-            .frame(width: 230, height: 230)
-            Text("A seguir: \(engine.name) · série \(engine.setNumber)").font(.subheadline).multilineTextAlignment(.center)
-            HStack(spacing: 14) {
-                Button("+15 s") { engine.addRest(15); RestNotifier.schedule(in: engine.restRemaining(), next: "Próximo: \(engine.name)") }
-                    .buttonStyle(.bordered)
-                Button("Pular") { engine.skipRest(); RestNotifier.cancel() }.buttonStyle(.borderedProminent)
-            }
-            .controlSize(.large)
+            .padding(30)
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
-        .transition(.opacity)
     }
 }
 
@@ -223,40 +329,56 @@ struct ExerciseJumpList: View {
                             Text(engine.exercises[item.exerciseID]?.name ?? item.exerciseID).foregroundStyle(.primary)
                             Spacer()
                             Text("\(engine.logs[i].sets.count)/\(item.sets)").monospacedDigit()
-                                .foregroundStyle(engine.logs[i].sets.count >= item.sets ? .green : .secondary)
-                            if i == engine.index { Image(systemName: "arrowtriangle.left.fill").foregroundStyle(.orange) }
+                                .foregroundStyle(engine.logs[i].sets.count >= item.sets ? Theme.up : .secondary)
+                            if i == engine.index { Image(systemName: "arrowtriangle.left.fill").foregroundStyle(Theme.lilac) }
                         }
                     }
+                    .listRowBackground(Color.white.opacity(0.08))
                 }
             }
+            .crystalList()
             .navigationTitle("Exercícios do treino")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fechar") { dismiss() } }
         }
         .presentationDetents([.medium, .large])
+        .preferredColorScheme(.dark)
     }
 }
 
 struct DoneView: View {
+    @Environment(AppStore.self) private var store
     let engine: WorkoutEngine
     let onSave: () -> Void
     var body: some View {
         let s = engine.session(source: "iPhone")
-        VStack(spacing: 20) {
-            Image(systemName: "trophy.fill").font(.system(size: 64)).foregroundStyle(.yellow)
-            Text("Treino completo!").font(.largeTitle.bold())
-            HStack(spacing: 24) {
-                stat("\(s.totalSets)", "séries")
-                stat(Fmt.duration(s.duration), "duração")
-                stat("\(Int(s.volume)) kg", "volume")
+        let map = MuscleMapView.intensity(for: [s], lib: store.exercises)
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "trophy.fill").font(.system(size: 54)).foregroundStyle(.yellow).padding(.top, 10)
+                Text("Treino completo!").font(.system(size: 32, weight: .bold, design: .rounded))
+                HStack(spacing: 10) {
+                    stat("\(s.totalSets)", "séries")
+                    stat(Fmt.duration(s.duration), "duração")
+                    stat("\(Int(s.volume)) kg", "volume")
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    TileLabel("Músculos mais ativados")
+                    MuscleMapView(intensity: map)
+                    MuscleBars(intensity: map)
+                }
+                .padding(16).crystal(24)
+                Button(action: onSave) { Text("Salvar treino") }.buttonStyle(CrystalButtonStyle())
+                Button("Fazer mais uma série") { engine.addSetToCurrent() }.foregroundStyle(Theme.lilac)
             }
-            Button(action: onSave) { Text("Salvar treino").frame(maxWidth: .infinity).font(.headline) }
-                .buttonStyle(.borderedProminent).controlSize(.large).padding(.horizontal)
-            Button("Fazer mais uma série") { engine.addSetToCurrent() }
+            .padding(16)
         }
-        .padding()
     }
     private func stat(_ v: String, _ l: String) -> some View {
-        VStack { Text(v).font(.title2.bold().monospacedDigit()); Text(l).font(.caption).foregroundStyle(.secondary) }
+        VStack(spacing: 2) {
+            Text(v).font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+            Text(l).font(.caption).foregroundStyle(Theme.soft)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 12).crystal(18)
     }
 }

@@ -11,6 +11,7 @@ struct RoutinesView: View {
                 Section {
                     WeekStrip()
                 }
+                .listRowBackground(Color.clear)
                 Section("Meus treinos") {
                     if store.routines.isEmpty {
                         Text("Nenhum treino ainda. Crie um no + ou adicione um pronto abaixo.").foregroundStyle(.secondary)
@@ -23,6 +24,7 @@ struct RoutinesView: View {
                     }
                     .onDelete { idx in idx.map { store.routines[$0] }.forEach(store.delete(routine:)) }
                     .onMove(perform: store.moveRoutines)
+                    .listRowBackground(Color.white.opacity(0.07))
                 }
                 Section {
                     ForEach(MuscleGroup.allCases) { g in
@@ -30,13 +32,16 @@ struct RoutinesView: View {
                             Label(g.name, systemImage: g.symbol)
                         }
                     }
+                    .listRowBackground(Color.white.opacity(0.07))
                 } header: { Text("Treino dedicado por grupo") } footer: { Text("Montados com os exercícios mais eficientes de cada grupo.") }
                 Section("Divisões prontas") {
                     ForEach(ExerciseLibrary.templates) { t in
                         NavigationLink { TemplatePreview(routine: t) } label: { RoutineRow(routine: t) }
                     }
+                    .listRowBackground(Color.white.opacity(0.07))
                 }
             }
+            .crystalList()
             .navigationTitle("Treinos")
             .navigationDestination(for: UUID.self) { id in RoutineDetailView(routineID: id) }
             .toolbar {
@@ -71,7 +76,8 @@ struct WeekStrip: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 4)
+        .padding(16)
+        .crystal(24)
     }
 }
 
@@ -97,6 +103,7 @@ struct RoutineDetailView: View {
     let routineID: UUID
     @State private var editing: Routine?
     @State private var running: Routine?
+    @State private var detail: Exercise?
 
     var routine: Routine? { store.routines.first { $0.id == routineID } }
 
@@ -104,15 +111,19 @@ struct RoutineDetailView: View {
         if let r = routine {
             List {
                 if !r.note.isEmpty { Text(r.note).foregroundStyle(.secondary) }
-                ForEach(r.items) { item in PlannedRow(item: item) }
+                ForEach(r.items) { item in
+                    Button { detail = store.exercises[item.exerciseID] } label: { PlannedRow(item: item) }
+                        .buttonStyle(.plain)
+                }
+                .listRowBackground(Color.white.opacity(0.07))
             }
+            .crystalList()
+            .sheet(item: $detail) { ex in NavigationStack { ExerciseDetail(exercise: ex) } }
             .navigationTitle(r.name)
             .toolbar { Button("Editar") { editing = r } }
             .safeAreaInset(edge: .bottom) {
-                Button { running = r } label: {
-                    Label("Começar treino", systemImage: "play.fill").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large).padding()
+                Button { running = r } label: { Label("Começar treino", systemImage: "play.fill") }
+                .buttonStyle(CrystalButtonStyle()).padding()
                 .disabled(r.items.isEmpty)
             }
             .sheet(item: $editing) { r in RoutineEditor(routine: r) }
@@ -130,7 +141,7 @@ struct PlannedRow: View {
         let e = store.exercises[item.exerciseID]
         let last = store.lastSets(item.exerciseID)
         HStack(spacing: 12) {
-            Image(systemName: e?.group.symbol ?? "dumbbell").frame(width: 28).foregroundStyle(.orange)
+            Image(systemName: e?.group.symbol ?? "dumbbell").frame(width: 28).foregroundStyle(Theme.lilac)
             VStack(alignment: .leading, spacing: 3) {
                 Text(e?.name ?? item.exerciseID).font(.body.weight(.medium))
                 Text("\(item.sets) × \(item.repsLabel) · descanso \(Fmt.clock(item.restSeconds))")
@@ -166,8 +177,10 @@ struct TemplatePreview: View {
                         Text(tip).font(.caption).foregroundStyle(.secondary).padding(.leading, 40)
                     }
                 }
+                .listRowBackground(Color.white.opacity(0.07))
             }
         }
+        .crystalList()
         .navigationTitle(routine.name)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
@@ -176,11 +189,10 @@ struct TemplatePreview: View {
                     var copy = routine; copy.id = UUID(); store.upsert(copy); added = true
                 } label: { Label(added ? "Adicionado" : "Adicionar aos meus", systemImage: added ? "checkmark" : "plus").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).disabled(added)
-                Button { running = routine } label: { Label("Começar", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                Button { running = routine } label: { Label("Começar", systemImage: "play.fill") }
+                    .buttonStyle(CrystalButtonStyle(height: 50))
             }
             .controlSize(.large).padding()
-            .background(.bar)
         }
         .fullScreenCover(item: $running) { r in PhoneWorkoutView(routine: r) }
     }
@@ -193,20 +205,33 @@ struct RoutineEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var routine: Routine
     @State private var picking = false
+    @State private var bulkRest = 90
 
     var body: some View {
         NavigationStack {
             List {
                 Section { TextField("Nome do treino (ex.: Peito e tríceps)", text: $routine.name) }
+                    .listRowBackground(Color.white.opacity(0.07))
+                Section {
+                    Stepper("Descanso de todos: \(Fmt.clock(bulkRest))", value: $bulkRest, in: 15...600, step: 15)
+                    Button("Aplicar a todos os exercícios") {
+                        for i in routine.items.indices { routine.items[i].restSeconds = bulkRest }
+                    }
+                    .disabled(routine.items.isEmpty)
+                } header: { Text("Descanso") } footer: { Text("Ou ajuste o descanso de cada exercício tocando nele.") }
+                .listRowBackground(Color.white.opacity(0.07))
                 Section {
                     ForEach($routine.items) { $item in
                         NavigationLink { PlannedItemEditor(item: $item) } label: { PlannedRow(item: item) }
                     }
                     .onDelete { routine.items.remove(atOffsets: $0) }
                     .onMove { routine.items.move(fromOffsets: $0, toOffset: $1) }
+                    .listRowBackground(Color.white.opacity(0.07))
                     Button { picking = true } label: { Label("Adicionar exercícios", systemImage: "plus.circle.fill") }
+                        .listRowBackground(Color.white.opacity(0.07))
                 } header: { Text("Exercícios") } footer: { Text("Toque num exercício para ajustar séries, repetições e descanso. Arraste para reordenar.") }
             }
+            .crystalList()
             .navigationTitle(routine.name.isEmpty ? "Novo treino" : "Editar treino")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -285,15 +310,17 @@ struct ExercisePicker: View {
                                         Spacer()
                                         if let i = selected.firstIndex(of: e.id) {
                                             Text("\(i + 1)").font(.caption.bold()).foregroundStyle(.white)
-                                                .frame(width: 24, height: 24).background(Circle().fill(.orange))
+                                                .frame(width: 24, height: 24).background(Circle().fill(Theme.violet))
                                         }
                                     }
                                 }
                             }
+                            .listRowBackground(Color.white.opacity(0.07))
                         }
                     }
                 }
             }
+            .crystalList()
             .searchable(text: $query, prompt: "Buscar exercício")
             .navigationTitle("Exercícios")
             .navigationBarTitleDisplayMode(.inline)

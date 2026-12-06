@@ -15,7 +15,7 @@ struct HistoryView: View {
                         Chart {
                             ForEach(Array(weekly.enumerated()), id: \.offset) { _, w in
                                 BarMark(x: .value("Séries", w.sets), y: .value("Grupo", w.group.name))
-                                    .foregroundStyle(w.sets >= 10 ? Color.green : Color.orange)
+                                    .foregroundStyle(w.sets >= 10 ? Theme.lilac : Theme.violet.opacity(0.6))
                                     .annotation(position: .trailing) { Text("\(w.sets)").font(.caption2.monospacedDigit()) }
                             }
                             RuleMark(x: .value("Meta", 10)).foregroundStyle(.secondary).lineStyle(StrokeStyle(dash: [4]))
@@ -25,15 +25,23 @@ struct HistoryView: View {
                 } header: { Text("Séries por grupo · últimos 7 dias") } footer: {
                     Text("A linha marca 10 séries semanais, uma referência comum para hipertrofia.")
                 }
+                .listRowBackground(Color.white.opacity(0.07))
 
+                let weekMap = MuscleMapView.intensity(for: store.sessions.filter { $0.start >= Calendar.current.date(byAdding: .day, value: -7, to: Date())! }, lib: store.exercises)
+                if !weekMap.isEmpty {
+                    Section("Músculos da semana") { MuscleMapView(intensity: weekMap).padding(.vertical, 8) }
+                        .listRowBackground(Color.white.opacity(0.07))
+                }
                 Section("Treinos") {
                     if store.sessions.isEmpty { Text("Nenhum treino registrado ainda.").foregroundStyle(.secondary) }
                     ForEach(store.sortedSessions) { s in
                         NavigationLink { SessionDetail(session: s) } label: { SessionRow(session: s) }
                     }
                     .onDelete { idx in idx.map { store.sortedSessions[$0] }.forEach(store.delete(session:)) }
+                    .listRowBackground(Color.white.opacity(0.07))
                 }
             }
+            .crystalList()
             .navigationTitle("Histórico")
         }
     }
@@ -69,6 +77,13 @@ struct SessionDetail: View {
                 if let c = session.calories { LabeledContent("Calorias ativas", value: "\(Int(c)) kcal") }
                 LabeledContent("Registrado no", value: session.source)
             }
+            .listRowBackground(Color.white.opacity(0.07))
+            Section("Músculos mais ativados") {
+                let map = MuscleMapView.intensity(for: [session], lib: store.exercises)
+                MuscleMapView(intensity: map).padding(.vertical, 8)
+                MuscleBars(intensity: map)
+            }
+            .listRowBackground(Color.white.opacity(0.07))
             ForEach(session.exercises) { log in
                 Section(store.exercises[log.exerciseID]?.name ?? log.exerciseID) {
                     ForEach(Array(log.sets.enumerated()), id: \.offset) { i, s in
@@ -79,8 +94,10 @@ struct SessionDetail: View {
                         }
                     }
                 }
+                .listRowBackground(Color.white.opacity(0.07))
             }
         }
+        .crystalList()
         .navigationTitle(session.routineName)
         .navigationBarTitleDisplayMode(.inline)
     }
