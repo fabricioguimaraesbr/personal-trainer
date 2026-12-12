@@ -3,7 +3,6 @@ import SwiftUI
 struct RoutinesView: View {
     @Environment(AppStore.self) private var store
     @State private var editing: Routine?
-    @State private var running: Routine?
 
     var body: some View {
         NavigationStack {
@@ -19,7 +18,7 @@ struct RoutinesView: View {
                     ForEach(store.routines) { r in
                         NavigationLink(value: r.id) { RoutineRow(routine: r) }
                             .swipeActions(edge: .leading) {
-                                Button { running = r } label: { Label("Começar", systemImage: "play.fill") }.tint(.green)
+                                Button { store.startWorkout(r) } label: { Label("Começar", systemImage: "play.fill") }.tint(.green)
                             }
                     }
                     .onDelete { idx in idx.map { store.routines[$0] }.forEach(store.delete(routine:)) }
@@ -51,7 +50,6 @@ struct RoutinesView: View {
                 }
             }
             .sheet(item: $editing) { r in RoutineEditor(routine: r) }
-            .fullScreenCover(item: $running) { r in PhoneWorkoutView(routine: r) }
         }
     }
 }
@@ -102,7 +100,6 @@ struct RoutineDetailView: View {
     @Environment(AppStore.self) private var store
     let routineID: UUID
     @State private var editing: Routine?
-    @State private var running: Routine?
     @State private var detail: Exercise?
 
     var routine: Routine? { store.routines.first { $0.id == routineID } }
@@ -122,12 +119,11 @@ struct RoutineDetailView: View {
             .navigationTitle(r.name)
             .toolbar { Button("Editar") { editing = r } }
             .safeAreaInset(edge: .bottom) {
-                Button { running = r } label: { Label("Começar treino", systemImage: "play.fill") }
+                Button { store.startWorkout(r) } label: { Label("Começar treino", systemImage: "play.fill") }
                 .buttonStyle(CrystalButtonStyle()).padding()
                 .disabled(r.items.isEmpty)
             }
             .sheet(item: $editing) { r in RoutineEditor(routine: r) }
-            .fullScreenCover(item: $running) { r in PhoneWorkoutView(routine: r) }
         } else {
             ContentUnavailableView("Treino removido", systemImage: "trash")
         }
@@ -144,7 +140,7 @@ struct PlannedRow: View {
             Image(systemName: e?.group.symbol ?? "dumbbell").frame(width: 28).foregroundStyle(Theme.lilac)
             VStack(alignment: .leading, spacing: 3) {
                 Text(e?.name ?? item.exerciseID).font(.body.weight(.medium))
-                Text("\(item.sets) × \(item.repsLabel) · descanso \(Fmt.clock(item.restSeconds))")
+                Text("\(item.sets) × \(item.target(timed: store.exercises[item.exerciseID]?.isTimed == true)) · descanso \(Fmt.clock(item.restSeconds))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -164,7 +160,6 @@ struct TemplatePreview: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let routine: Routine
-    @State private var running: Routine?
     @State private var added = false
 
     var body: some View {
@@ -189,12 +184,11 @@ struct TemplatePreview: View {
                     var copy = routine; copy.id = UUID(); store.upsert(copy); added = true
                 } label: { Label(added ? "Adicionado" : "Adicionar aos meus", systemImage: added ? "checkmark" : "plus").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).disabled(added)
-                Button { running = routine } label: { Label("Começar", systemImage: "play.fill") }
+                Button { store.startWorkout(routine) } label: { Label("Começar", systemImage: "play.fill") }
                     .buttonStyle(CrystalButtonStyle(height: 50))
             }
             .controlSize(.large).padding()
         }
-        .fullScreenCover(item: $running) { r in PhoneWorkoutView(routine: r) }
     }
 }
 
@@ -251,8 +245,7 @@ struct RoutineEditor: View {
                     let lib = store.exercises
                     routine.items += ids.map { id in
                         let e = lib[id]
-                        return PlannedExercise(exerciseID: id, sets: 3, repsMin: e?.compound == true ? 6 : 10,
-                                               repsMax: e?.compound == true ? 10 : 15, restSeconds: e?.defaultRest ?? 90)
+                        return PlannedExercise.make(id, e)
                     }
                 }
             }
@@ -267,10 +260,17 @@ struct PlannedItemEditor: View {
         Form {
             Section(store.exercises[item.exerciseID]?.name ?? "") {
                 Stepper("Séries: \(item.sets)", value: $item.sets, in: 1...10)
-                Stepper("Repetições mín.: \(item.repsMin)", value: $item.repsMin, in: 1...50)
-                    .onChange(of: item.repsMin) { _, v in if item.repsMax < v { item.repsMax = v } }
-                Stepper("Repetições máx.: \(item.repsMax)", value: $item.repsMax, in: 1...50)
-                    .onChange(of: item.repsMax) { _, v in if item.repsMin > v { item.repsMin = v } }
+                if store.exercises[item.exerciseID]?.isTimed == true {
+                    Stepper("Tempo mín.: \(Fmt.clock(item.repsMin))", value: $item.repsMin, in: 5...600, step: 5)
+                        .onChange(of: item.repsMin) { _, v in if item.repsMax < v { item.repsMax = v } }
+                    Stepper("Tempo máx.: \(Fmt.clock(item.repsMax))", value: $item.repsMax, in: 5...600, step: 5)
+                        .onChange(of: item.repsMax) { _, v in if item.repsMin > v { item.repsMin = v } }
+                } else {
+                    Stepper("Repetições mín.: \(item.repsMin)", value: $item.repsMin, in: 1...50)
+                        .onChange(of: item.repsMin) { _, v in if item.repsMax < v { item.repsMax = v } }
+                    Stepper("Repetições máx.: \(item.repsMax)", value: $item.repsMax, in: 1...50)
+                        .onChange(of: item.repsMax) { _, v in if item.repsMin > v { item.repsMin = v } }
+                }
                 Stepper("Descanso: \(Fmt.clock(item.restSeconds))", value: $item.restSeconds, in: 15...600, step: 15)
             }
             if let tip = store.exercises[item.exerciseID]?.tip, !tip.isEmpty {
@@ -347,6 +347,7 @@ struct NewExerciseForm: View {
     @State private var name = ""
     @State private var group: MuscleGroup = .peito
     @State private var equipment = ""
+    @State private var timed = false
 
     var body: some View {
         NavigationStack {
@@ -354,12 +355,13 @@ struct NewExerciseForm: View {
                 TextField("Nome", text: $name)
                 Picker("Grupo muscular", selection: $group) { ForEach(MuscleGroup.allCases) { Text($0.name).tag($0) } }
                 TextField("Equipamento (opcional)", text: $equipment)
+                Toggle("Feito por tempo (segundos)", isOn: $timed)
             }
             .navigationTitle("Novo exercício")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Criar") { onCreate(store.addCustom(name: name, group: group, equipment: equipment)); dismiss() }
+                    Button("Criar") { onCreate(store.addCustom(name: name, group: group, equipment: equipment, timed: timed)); dismiss() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }

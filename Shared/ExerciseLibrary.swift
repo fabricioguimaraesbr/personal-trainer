@@ -71,7 +71,7 @@ enum ExerciseLibrary {
         // Abdômen
         .init(id: "abdominal-cabo", name: "Abdominal na polia (ajoelhado)", group: .abdomen, equipment: "Polia", tip: "Enrole a coluna levando os cotovelos aos joelhos.", topPick: true),
         .init(id: "elevacao-pernas", name: "Elevação de pernas na barra", group: .abdomen, equipment: "Peso corporal", tip: "Suba o quadril, não só as pernas.", topPick: true),
-        .init(id: "prancha", name: "Prancha", group: .abdomen, equipment: "Peso corporal", tip: "Conte segundos no lugar de repetições.", topPick: true),
+        .init(id: "prancha", name: "Prancha", group: .abdomen, equipment: "Peso corporal", tip: "Corpo reto da cabeça aos pés, abdômen e glúteos contraídos.", topPick: true, timed: true),
         .init(id: "abdominal-maquina", name: "Abdominal na máquina", group: .abdomen, equipment: "Máquina", tip: "Expire forte ao contrair."),
     ]
 
@@ -85,7 +85,7 @@ enum ExerciseLibrary {
     static func dedicated(_ g: MuscleGroup) -> Routine {
         let picks = all.filter { $0.group == g && $0.topPick }
         let items = picks.prefix(4).map { e in
-            e.compound ? item(e.id, 3, 6, 10) : item(e.id, 3, 10, 15)
+            e.isTimed ? PlannedExercise.make(e.id, e) : e.compound ? item(e.id, 3, 6, 10) : item(e.id, 3, 10, 15)
         }
         return Routine(name: "\(g.name) — foco", items: Array(items), note: "Os exercícios mais eficientes para \(g.name.lowercased()).")
     }

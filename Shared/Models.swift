@@ -52,8 +52,11 @@ struct Exercise: Codable, Identifiable, Hashable {
     /// Marcado entre os mais eficientes do grupo (usados nos treinos prontos).
     var topPick: Bool = false
     var isCustom: Bool = false
+    /// Feito por tempo (prancha, isometria…): "reps" passam a ser segundos.
+    var timed: Bool? = nil
 
-    var defaultRest: Int { compound ? 120 : 75 }
+    var isTimed: Bool { timed ?? false }
+    var defaultRest: Int { isTimed ? 60 : compound ? 120 : 75 }
 }
 
 struct PlannedExercise: Codable, Identifiable, Hashable {
@@ -65,6 +68,15 @@ struct PlannedExercise: Codable, Identifiable, Hashable {
     var restSeconds: Int = 90
 
     var repsLabel: String { repsMin == repsMax ? "\(repsMin)" : "\(repsMin)–\(repsMax)" }
+    /// Meta com a unidade certa: "8–12 reps" ou "30–60 s".
+    func target(timed: Bool) -> String { "\(repsLabel) \(timed ? "s" : "reps")" }
+
+    /// Valores padrão ao incluir um exercício num treino.
+    static func make(_ id: String, _ e: Exercise?) -> PlannedExercise {
+        if e?.isTimed == true { return PlannedExercise(exerciseID: id, sets: 3, repsMin: 30, repsMax: 60, restSeconds: 60) }
+        let c = e?.compound == true
+        return PlannedExercise(exerciseID: id, sets: 3, repsMin: c ? 6 : 10, repsMax: c ? 10 : 15, restSeconds: e?.defaultRest ?? 90)
+    }
 }
 
 struct Routine: Codable, Identifiable, Hashable {
@@ -128,6 +140,11 @@ struct WatchPayload: Codable {
 enum Fmt {
     static func kg(_ w: Double) -> String {
         w == w.rounded() ? String(format: "%.0f", w) : String(format: "%.1f", w).replacingOccurrences(of: ".", with: ",")
+    }
+    /// Uma série: "60 kg × 10", ou "45 s" / "10 kg · 45 s" se for por tempo.
+    static func set(_ s: LoggedSet, timed: Bool) -> String {
+        guard timed else { return "\(kg(s.weight)) kg × \(s.reps)" }
+        return s.weight > 0 ? "\(kg(s.weight)) kg · \(s.reps) s" : "\(s.reps) s"
     }
     static func clock(_ s: Int) -> String { String(format: "%d:%02d", max(0, s) / 60, max(0, s) % 60) }
     static func duration(_ t: TimeInterval) -> String {

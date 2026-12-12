@@ -5,9 +5,9 @@ import Combine
 struct PhoneWorkoutView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let routine: Routine
+    @State private var active = ActiveWorkout.shared
 
-    @State private var engine: WorkoutEngine?
+    private var engine: WorkoutEngine? { active.engine }
     @State private var now = Date()
     @State private var confirmEnd = false
     @State private var showList = false
@@ -43,7 +43,7 @@ struct PhoneWorkoutView: View {
             }
             .confirmationDialog("Encerrar treino?", isPresented: $confirmEnd, titleVisibility: .visible) {
                 Button("Salvar e encerrar") { finish(save: true, updateRoutine: false) }
-                if engine?.routineChanged == true && store.routines.contains(where: { $0.id == routine.id }) {
+                if engine?.routineChanged == true, let id = engine?.routine.id, store.routines.contains(where: { $0.id == id }) {
                     Button("Salvar e atualizar o treino") { finish(save: true, updateRoutine: true) }
                 }
                 Button("Descartar treino", role: .destructive) { finish(save: false, updateRoutine: false) }
@@ -55,11 +55,7 @@ struct PhoneWorkoutView: View {
                 ExercisePicker { ids in
                     guard let e = engine else { return }
                     let lib = store.exercises
-                    let items = ids.map { id in
-                        let x = lib[id]
-                        return PlannedExercise(exerciseID: id, sets: 3, repsMin: x?.compound == true ? 6 : 10,
-                                               repsMax: x?.compound == true ? 10 : 15, restSeconds: x?.defaultRest ?? 90)
-                    }
+                    let items = ids.map { PlannedExercise.make($0, lib[$0]) }
                     var extra: [String: Exercise] = [:]
                     var last: [String: [LoggedSet]] = [:]
                     for id in ids {
@@ -73,17 +69,24 @@ struct PhoneWorkoutView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            if engine == nil {
-                engine = WorkoutEngine(routine: routine, exercises: store.exercises, lastSets: store.lastSetsMap(for: [routine]))
-                RestNotifier.requestPermission()
-                UIApplication.shared.isIdleTimerDisabled = true
-            }
+            RestNotifier.requestPermission()
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onChange(of: engine?.restEnd) { _, end in
+            // Vale também para descanso iniciado no relógio.
+            if let end, let e = engine { RestNotifier.schedule(in: Int(end.timeIntervalSinceNow.rounded(.up)), next: "Próximo: \(e.name)") }
+            else { RestNotifier.cancel() }
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; RestNotifier.cancel() }
         .onReceive(tick) { t in
             now = t
             if let e = engine, let end = e.restEnd, t >= end {
                 e.skipRest()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            // Série por tempo: ao bater a meta, registra e já começa o descanso.
+            if let e = engine, let s = e.workStart, t.timeIntervalSince(s) >= Double(e.workTarget) {
+                e.stopWork(at: s.addingTimeInterval(TimeInterval(e.workTarget)))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             }
         }
@@ -103,8 +106,13 @@ struct PhoneWorkoutView: View {
                                       note: e.isProgression ? "↑ subir carga" : lastNote(e),
                                       noteColor: e.isProgression ? Theme.up : Theme.soft,
                                       steps: [("−2,5", -2.5), ("−1", -1), ("+1", 1), ("+2,5", 2.5)]) { e.weight = max(0, e.weight + $0) }
-                            valueTile("Reps", value: "\(e.reps)", unit: nil, note: "meta \(e.current.repsLabel)", noteColor: Theme.soft,
-                                      steps: [("−", -1), ("+", 1)]) { e.reps = max(0, e.reps + Int($0)) }
+                            if e.isTimed {
+                                valueTile("Tempo", value: "\(e.reps)", unit: "s", note: "meta \(e.current.target(timed: true))", noteColor: Theme.soft,
+                                          steps: [("−15", -15), ("−5", -5), ("+5", 5), ("+15", 15)]) { e.reps = max(5, e.reps + Int($0)) }
+                            } else {
+                                valueTile("Reps", value: "\(e.reps)", unit: nil, note: "meta \(e.current.repsLabel)", noteColor: Theme.soft,
+                                          steps: [("−", -1), ("+", 1)]) { e.reps = max(0, e.reps + Int($0)) }
+                            }
                         }
                         HStack(spacing: 10) {
                             restTile(e)
@@ -122,21 +130,27 @@ struct PhoneWorkoutView: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     Button {
-                        let started = e.completeSet()
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        if e.isTimed { e.startWork(); return }
+                        let started = e.completeSet()
                         if started { RestNotifier.schedule(in: e.restRemaining(), next: "Próximo: \(e.name)") }
-                    } label: { Text("Concluir série \(e.setNumber)") }
+                    } label: {
+                        if e.isTimed { Label("Iniciar série \(e.setNumber) · \(Fmt.clock(e.workTarget))", systemImage: "play.fill") }
+                        else { Text("Concluir série \(e.setNumber)") }
+                    }
                     .buttonStyle(CrystalButtonStyle())
                     .padding(.horizontal, 16).padding(.bottom, 8)
                 }
                 if e.restEnd != nil { RestOverlay(engine: e, now: now).transition(.opacity) }
+                if e.workStart != nil { WorkOverlay(engine: e, now: now).transition(.opacity) }
             }
             .animation(.easeInOut(duration: 0.25), value: e.restEnd == nil)
+            .animation(.easeInOut(duration: 0.25), value: e.workStart == nil)
         }
     }
 
     private func lastNote(_ e: WorkoutEngine) -> String {
-        if let l = e.lastForThisSet { return "antes \(Fmt.kg(l.weight))×\(l.reps)" }
+        if let l = e.lastForThisSet { return "antes " + Fmt.set(l, timed: e.isTimed) }
         return "primeira vez"
     }
 
@@ -154,7 +168,7 @@ struct PhoneWorkoutView: View {
                 }
             }
             Text(e.name).font(.system(size: 24, weight: .bold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
-            Text("Série \(e.setNumber) de \(e.current.sets) · meta \(e.current.repsLabel) reps").font(.subheadline).foregroundStyle(Theme.soft)
+            Text("Série \(e.setNumber) de \(e.current.sets) · meta \(e.current.target(timed: e.isTimed))").font(.subheadline).foregroundStyle(Theme.soft)
             ProgressView(value: e.progress).tint(Theme.lilac)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,7 +246,7 @@ struct PhoneWorkoutView: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.up)
                         Text("Série \(i + 1)")
                         Spacer()
-                        Text("\(Fmt.kg(s.weight)) kg × \(s.reps)").monospacedDigit()
+                        Text(Fmt.set(s, timed: e.isTimed)).monospacedDigit()
                     }
                     .font(.subheadline)
                 }
@@ -250,10 +264,12 @@ struct PhoneWorkoutView: View {
 
     private func finish(save: Bool, updateRoutine: Bool) {
         RestNotifier.cancel()
-        if save, let e = engine {
+        let keep = save && (engine?.totalSetsDone ?? 0) > 0
+        if keep, let e = engine {
             store.add(session: e.session(source: "iPhone"))
-            if updateRoutine { var r = e.routine; r.id = routine.id; store.upsert(r) }
+            if updateRoutine { store.upsert(e.routine) }
         }
+        active.finish(saved: keep)
         dismiss()
     }
 }
@@ -307,6 +323,44 @@ struct RestOverlay: View {
                         .font(.headline).frame(width: 90, height: 48).crystal(24)
                     Button("Pular") { engine.skipRest(); RestNotifier.cancel() }
                         .buttonStyle(CrystalButtonStyle(height: 48)).frame(width: 110)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(30)
+        }
+    }
+}
+
+/// Série por tempo rodando (prancha…): conta até a meta e, ao final, o descanso começa sozinho.
+struct WorkOverlay: View {
+    let engine: WorkoutEngine
+    let now: Date
+    var body: some View {
+        let done = engine.workElapsed(at: now), target = engine.workTarget
+        let frac = min(1, Double(done) / Double(max(1, target)))
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            VStack(spacing: 24) {
+                TileLabel("Em execução")
+                Text(engine.name).font(.title3.weight(.bold)).multilineTextAlignment(.center)
+                ZStack {
+                    Circle().stroke(Theme.done.opacity(0.2), lineWidth: 14)
+                    Circle().trim(from: 0, to: frac)
+                        .stroke(Theme.done, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.5), value: frac)
+                        .shadow(color: Theme.done.opacity(0.7), radius: 12)
+                    VStack(spacing: 2) {
+                        Text(Fmt.clock(done)).font(.system(size: 64, weight: .bold, design: .rounded).monospacedDigit())
+                        Text("meta \(Fmt.clock(target))").font(.subheadline).foregroundStyle(Theme.soft)
+                    }
+                }
+                .frame(width: 240, height: 240)
+                Text("Série \(engine.setNumber) de \(engine.current.sets)").font(.subheadline).foregroundStyle(Theme.soft)
+                HStack(spacing: 12) {
+                    Button("Cancelar") { engine.cancelWork() }
+                        .font(.headline).frame(width: 110, height: 48).crystal(24)
+                    Button("Parar e salvar") { engine.stopWork() }
+                        .buttonStyle(CrystalButtonStyle(height: 48)).frame(width: 160)
                 }
                 .buttonStyle(.plain)
             }

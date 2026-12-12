@@ -36,3 +36,7 @@ Os dados ficam em JSON no próprio aparelho. O iPhone é a fonte principal e man
 4. Escolha o aparelho e clique em ▶︎.
 
 Com a conta grátis o app vale 7 dias: depois é só repetir o passo 4. Os dados ficam.
+
+## Créditos
+
+- Figura anatômica do mapa de músculos renderizada a partir do modelo [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy), licença [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). As imagens derivadas (`body_*` e `mask_*` em `Assets.xcassets`) seguem a mesma licença.

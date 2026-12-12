@@ -7,6 +7,8 @@ import Observation
 /// Se o HealthKit não estiver disponível, o app segue funcionando sem esses dados.
 @Observable
 final class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
+    static let shared = WorkoutManager()
+
     var heartRate: Double = 0
     var calories: Double = 0
     var running = false
@@ -14,6 +16,7 @@ final class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBui
     private let health = HKHealthStore()
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
+    private var starting = false
 
     func requestAuthorization() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
@@ -30,7 +33,9 @@ final class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBui
     }
 
     func start() async {
-        guard HKHealthStore.isHealthDataAvailable(), session == nil else { return }
+        guard HKHealthStore.isHealthDataAvailable(), session == nil, !starting else { return }
+        starting = true
+        defer { starting = false }
         _ = await requestAuthorization()
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
@@ -49,6 +54,16 @@ final class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBui
         } catch {
             session = nil; builder = nil
         }
+    }
+
+    /// O sistema reabriu o app com um treino ainda rodando: retoma a sessão em vez de criar outra.
+    func recover() async {
+        guard session == nil, let s = try? await health.recoverActiveWorkoutSession() else { return }
+        let b = s.associatedWorkoutBuilder()
+        s.delegate = self
+        b.delegate = self
+        session = s; builder = b
+        await MainActor.run { self.running = true }
     }
 
     /// Encerra e devolve (frequência média, calorias). Salva no Saúde quando `save` for verdadeiro.

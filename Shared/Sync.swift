@@ -13,6 +13,11 @@ final class Sync: NSObject, WCSessionDelegate {
     var onSession: ((WorkoutSession) -> Void)?
     /// iPhone: o relógio pediu os dados agora.
     var payloadProvider: (() -> WatchPayload)?
+    /// Os dois: mudou o treino em andamento no outro aparelho.
+    var onLive: ((LiveWorkout) -> Void)?
+
+    /// Último contexto enviado (pacote de treinos + treino em andamento juntos).
+    private var context: [String: Any] = [:]
 
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -31,7 +36,26 @@ final class Sync: NSObject, WCSessionDelegate {
         guard WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
         #endif
         guard let data = try? encoder.encode(payload) else { return }
-        try? WCSession.default.updateApplicationContext(["payload": data])
+        updateContext("payload", data)
+    }
+
+    private func updateContext(_ key: String, _ data: Data) {
+        context[key] = data
+        try? WCSession.default.updateApplicationContext(context)
+    }
+
+    /// Treino em andamento: mensagem direta (na hora) quando o outro aparelho está acessível,
+    /// e também no contexto, que chega assim que ele abrir o app.
+    func sendLive(_ l: LiveWorkout) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              let data = try? encoder.encode(l) else { return }
+        #if os(iOS)
+        guard WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
+        #endif
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(["live": data], replyHandler: nil, errorHandler: nil)
+        }
+        updateContext("live", data)
     }
 
     func send(_ session: WorkoutSession) {
@@ -56,12 +80,15 @@ final class Sync: NSObject, WCSessionDelegate {
         if let data = dict["session"] as? Data, let s = try? decoder.decode(WorkoutSession.self, from: data) {
             DispatchQueue.main.async { self.onSession?(s) }
         }
+        if let data = dict["live"] as? Data, let l = try? decoder.decode(LiveWorkout.self, from: data) {
+            DispatchQueue.main.async { self.onLive?(l) }
+        }
     }
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         guard activationState == .activated else { return }
-        #if os(watchOS)
         handle(session.receivedApplicationContext)
+        #if os(watchOS)
         DispatchQueue.main.async { self.requestPayload() }
         #else
         DispatchQueue.main.async { if let p = self.payloadProvider?() { self.push(p) } }
@@ -70,6 +97,7 @@ final class Sync: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) { handle(applicationContext) }
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) { handle(userInfo) }
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { handle(message) }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         #if os(iOS)

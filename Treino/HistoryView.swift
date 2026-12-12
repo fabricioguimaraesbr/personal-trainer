@@ -12,15 +12,7 @@ struct HistoryView: View {
                     if weekly.isEmpty {
                         Text("Sem treinos nos últimos 7 dias.").foregroundStyle(.secondary)
                     } else {
-                        Chart {
-                            ForEach(Array(weekly.enumerated()), id: \.offset) { _, w in
-                                BarMark(x: .value("Séries", w.sets), y: .value("Grupo", w.group.name))
-                                    .foregroundStyle(w.sets >= 10 ? Theme.lilac : Theme.violet.opacity(0.6))
-                                    .annotation(position: .trailing) { Text("\(w.sets)").font(.caption2.monospacedDigit()) }
-                            }
-                            RuleMark(x: .value("Meta", 10)).foregroundStyle(.secondary).lineStyle(StrokeStyle(dash: [4]))
-                        }
-                        .frame(height: CGFloat(weekly.count) * 30 + 30)
+                        WeeklyBars(rows: weekly.map { ($0.group.name, $0.sets) })
                     }
                 } header: { Text("Séries por grupo · últimos 7 dias") } footer: {
                     Text("A linha marca 10 séries semanais, uma referência comum para hipertrofia.")
@@ -90,7 +82,7 @@ struct SessionDetail: View {
                         HStack {
                             Text("Série \(i + 1)").foregroundStyle(.secondary)
                             Spacer()
-                            Text("\(Fmt.kg(s.weight)) kg × \(s.reps)").monospacedDigit()
+                            Text(Fmt.set(s, timed: store.exercises[log.exerciseID]?.isTimed == true)).monospacedDigit()
                         }
                     }
                 }
@@ -100,5 +92,44 @@ struct SessionDetail: View {
         .crystalList()
         .navigationTitle(session.routineName)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+/// Barras horizontais de séries por grupo: nome em cima, barra escura com brilho na borda e marca de 10 séries.
+struct WeeklyBars: View {
+    let rows: [(String, Int)]
+    private let target = 10
+
+    var body: some View {
+        let top = max(rows.map { $0.1 }.max() ?? 1, target + 2)
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(row.0).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(row.1) séries").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.soft)
+                    }
+                    GeometryReader { geo in
+                        let w = geo.size.width
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.06))
+                            Capsule()
+                                .fill(LinearGradient(colors: [Theme.violet.opacity(0.55), Color(red: 0.35, green: 0.18, blue: 0.75).opacity(0.75)],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .overlay(Capsule().strokeBorder(Theme.lilac.opacity(0.9), lineWidth: 1))
+                                .shadow(color: Theme.violet.opacity(0.8), radius: 6)
+                                .frame(width: max(12, w * CGFloat(row.1) / CGFloat(top)))
+                            Rectangle().fill(Color.white.opacity(0.55))
+                                .frame(width: 1.5, height: 18)
+                                .offset(x: w * CGFloat(target) / CGFloat(top))
+                        }
+                    }
+                    .frame(height: 12)
+                }
+            }
+        }
+        .padding(.vertical, 6)
     }
 }

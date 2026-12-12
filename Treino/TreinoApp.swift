@@ -21,7 +21,9 @@ struct TreinoApp: App {
 }
 
 struct RootView: View {
+    @State private var active = ActiveWorkout.shared
     var body: some View {
+        let live = Binding(get: { active.engine != nil }, set: { _ in })
         TabView {
             RoutinesView()
                 .tabItem { Label("Treinos", systemImage: "list.bullet.rectangle") }
@@ -30,6 +32,8 @@ struct RootView: View {
             HistoryView()
                 .tabItem { Label("Histórico", systemImage: "chart.bar.xaxis") }
         }
+        // Treino em andamento (começado aqui ou no relógio) abre por cima de tudo.
+        .fullScreenCover(isPresented: live) { PhoneWorkoutView() }
     }
 }
 

@@ -97,10 +97,10 @@ struct ExerciseDetail: View {
                     }
                     .chartYAxisLabel("kg")
                     .frame(height: 200)
-                    let pr = hist.map { $0.best }.max { $0.weight < $1.weight }
+                    let pr = hist.map { $0.best }.max { exercise.isTimed ? $0.reps < $1.reps : $0.weight < $1.weight }
                     let est = hist.map { $0.best.estimated1RM }.max() ?? 0
                     HStack {
-                        stat(pr.map { "\(Fmt.kg($0.weight)) kg × \($0.reps)" } ?? "—", "recorde")
+                        stat(pr.map { Fmt.set($0, timed: exercise.isTimed) } ?? "—", "recorde")
                         Spacer()
                         stat("\(Fmt.kg(est.rounded())) kg", "1RM estimado")
                         Spacer()
@@ -113,7 +113,7 @@ struct ExerciseDetail: View {
                     ForEach(Array(hist.reversed().enumerated()), id: \.offset) { _, h in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(h.date, format: .dateTime.day().month(.abbreviated).year()).font(.subheadline.weight(.semibold))
-                            Text(h.sets.map { "\(Fmt.kg($0.weight))×\($0.reps)" }.joined(separator: "   "))
+                            Text(h.sets.map { Fmt.set($0, timed: exercise.isTimed) }.joined(separator: "   "))
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }

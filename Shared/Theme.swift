@@ -9,6 +9,8 @@ enum Theme {
     static let base = Color(red: 0.102, green: 0.063, blue: 0.208)     // #1A1035
     static let soft = Color(red: 0.894, green: 0.863, blue: 1.0)       // #E4DCFF
     static let up = Color(red: 0.733, green: 0.969, blue: 0.816)       // verde claro
+    /// Verde forte para o que já foi concluído.
+    static let done = Color(red: 0.30, green: 0.95, blue: 0.55)
     static let heart = Color(red: 0.992, green: 0.643, blue: 0.686)
 
     static let accentGradient = LinearGradient(colors: [lilac, violet], startPoint: .topLeading, endPoint: .bottomTrailing)

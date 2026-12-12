@@ -276,7 +276,10 @@
 				DEVELOPMENT_TEAM = MB9D876345;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Treino.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = Treino;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "O Treino usa o Saúde para abrir o treino no Apple Watch e registrar seus treinos.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "O Treino salva seus treinos de musculação no app Saúde.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -340,7 +343,10 @@
 				DEVELOPMENT_TEAM = MB9D876345;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/Treino.entitlements;
 				INFOPLIST_KEY_CFBundleDisplayName = Treino;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "O Treino usa o Saúde para abrir o treino no Apple Watch e registrar seus treinos.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "O Treino salva seus treinos de musculação no app Saúde.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

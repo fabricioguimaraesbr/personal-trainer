@@ -19,11 +19,35 @@ final class AppStore {
     init() {
         if let f = JSONFile.load(DataFile.self, fileName) {
             routines = f.routines; sessions = f.sessions; custom = f.custom
+            // Prancha e outros por tempo salvos antes valiam "reps": passa para segundos.
+            let lib = exercises
+            for r in routines.indices {
+                for i in routines[r].items.indices where lib[routines[r].items[i].exerciseID]?.isTimed == true && routines[r].items[i].repsMax < 20 {
+                    routines[r].items[i].repsMin = 30; routines[r].items[i].repsMax = 60
+                }
+            }
         } else {
             routines = Array(ExerciseLibrary.templates.prefix(3)).map { var r = $0; r.id = UUID(); return r }
         }
         Sync.shared.payloadProvider = { [weak self] in self?.payload() ?? WatchPayload(routines: [], exercises: [], lastSets: [:]) }
         Sync.shared.onSession = { [weak self] s in self?.add(session: s) }
+
+        let live = ActiveWorkout.shared
+        live.exercisesProvider = { [weak self] in self?.exercises ?? ExerciseLibrary.byID }
+        live.lastSetsProvider = { [weak self] r in self?.lastSetsMap(for: [r]) ?? [:] }
+        live.onRemoteEnd = { [weak self] l in
+            // Encerrado no relógio: guarda já; frequência e calorias chegam logo depois e completam o registro.
+            guard l.saved else { return }
+            self?.add(session: WorkoutSession(id: l.id, routineID: l.routine.id, routineName: l.routine.name, start: l.start,
+                                              end: Date(), exercises: l.logs.filter { !$0.sets.isEmpty }, source: "Apple Watch"))
+        }
+        live.restore()
+    }
+
+    /// Começa um treino aqui e abre o mesmo treino no relógio.
+    func startWorkout(_ r: Routine) {
+        ActiveWorkout.shared.begin(r)
+        WatchLauncher.launch()
     }
 
     // MARK: leitura
@@ -99,14 +123,22 @@ final class AppStore {
     func moveRoutines(from: IndexSet, to: Int) { routines.move(fromOffsets: from, toOffset: to); save() }
 
     func add(session s: WorkoutSession) {
-        guard !s.exercises.isEmpty, !sessions.contains(where: { $0.id == s.id }) else { return }
+        guard !s.exercises.isEmpty else { return }
+        if let i = sessions.firstIndex(where: { $0.id == s.id }) {
+            // Mesmo treino registrado nos dois aparelhos: completa com os dados do relógio.
+            if sessions[i].avgHeartRate == nil { sessions[i].avgHeartRate = s.avgHeartRate }
+            if sessions[i].calories == nil { sessions[i].calories = s.calories }
+            if s.source.contains("Watch") && !sessions[i].source.contains("Watch") { sessions[i].source = "iPhone + Apple Watch" }
+            save()
+            return
+        }
         sessions.append(s)
         save()
     }
     func delete(session s: WorkoutSession) { sessions.removeAll { $0.id == s.id }; save() }
 
-    func addCustom(name: String, group: MuscleGroup, equipment: String) -> Exercise {
-        let e = Exercise(id: "custom-" + UUID().uuidString.prefix(8).lowercased(), name: name, group: group, equipment: equipment.isEmpty ? "—" : equipment, tip: "", isCustom: true)
+    func addCustom(name: String, group: MuscleGroup, equipment: String, timed: Bool = false) -> Exercise {
+        let e = Exercise(id: "custom-" + UUID().uuidString.prefix(8).lowercased(), name: name, group: group, equipment: equipment.isEmpty ? "—" : equipment, tip: "", isCustom: true, timed: timed ? true : nil)
         custom.append(e)
         save()
         return e
